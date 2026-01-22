@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Buku Konter PRO</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- STYLE -->
+<style>
+body{margin:0;font-family:Arial;background:#0f172a;color:#e5e7eb}
+.sidebar{width:260px;position:fixed;height:100vh;background:#020617;padding:16px}
+.sidebar h2{color:#22c55e}
+.sidebar a{display:block;color:#cbd5f5;padding:10px;border-radius:8px;text-decoration:none;margin-bottom:6px;cursor:pointer}
+.sidebar a.active,.sidebar a:hover{background:#22c55e;color:#020617;font-weight:bold}
+.content{margin-left:260px;padding:20px}
+.card{background:#020617;border-radius:12px;padding:16px;margin-bottom:16px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:8px;border-bottom:1px solid #1e293b;font-size:13px}
+th{color:#94a3b8;text-align:left}
+input,select{width:100%;padding:8px;border-radius:8px;border:1px solid #1e293b;background:#020617;color:white}
+button{padding:8px 12px;border-radius:8px;border:0;cursor:pointer}
+.btn{background:#22c55e;color:#020617;font-weight:bold}
+.btn-danger{background:#ef4444;color:white}
+.section{display:none}
+.section.active{display:block}
+.badge-low{background:#ef4444;padding:4px 8px;border-radius:6px;font-size:12px}
+</style>
+
+<!-- LIBRARY -->
+<script src="https://unpkg.com/html5-qrcode"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.5.28"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div id="loginPage" style="display:none;text-align:center;padding:80px">
+<h2>🔐 Login Buku Konter</h2><br>
+<input id="lgUser" placeholder="Username"><br><br>
+<input id="lgPass" type="password" placeholder="Password"><br><br>
+<button class="btn" onclick="login()">Login</button>
+<p>Default: <b>admin / 12345</b></p>
+</div>
+
+<!-- SIDEBAR -->
+<div class="sidebar" id="sidebar">
+<h2>📘 Buku Konter</h2>
+<a onclick="show('home')" class="active">Beranda</a>
+<a onclick="show('harian')">Laporan Harian</a>
+<a onclick="show('voucher')">Stok Voucher</a>
+<a onclick="show('jual')">Voucher Terjual</a>
+<a onclick="logout()">Logout</a>
+</div>
+
+<div class="content" id="content">
+
+<!-- HOME -->
+<div id="home" class="section active">
+<div class="card">
+<h3>Ringkasan</h3>
+<p>Total Transaksi: <b id="sumHarian">0</b></p>
+<p>Total Voucher Terjual: <b id="sumVoucher">0</b></p>
+</div>
+</div>
+
+<!-- HARIAN -->
+<div id="harian" class="section">
+<div class="card">
+<h3>Laporan Harian</h3>
+<input type="date" id="from">
+<input type="date" id="to">
+<button class="btn" onclick="renderHarian()">Filter</button>
+<button class="btn" onclick="exportPDF('harian')">PDF</button>
+<button class="btn" onclick="exportExcel('harian')">Excel</button>
+
+<table>
+<thead>
+<tr><th>No</th><th>Waktu</th><th>Transaksi</th><th>Harga</th><th>Modal</th><th>Untung</th></tr>
+</thead>
+<tbody id="harianList"></tbody>
+</table>
+</div>
+</div>
+
+<!-- VOUCHER -->
+<div id="voucher" class="section">
+<div class="card">
+<h3>Tambah Voucher</h3>
+<input id="vNama" placeholder="Nama Voucher">
+<input id="vKode" placeholder="Kode / Barcode">
+<input id="vHarga" type="number" placeholder="Harga Jual">
+<input id="vModal" type="number" placeholder="Modal">
+<input id="vStok" type="number" placeholder="Stok">
+<button class="btn" onclick="addVoucher()">Simpan</button>
+</div>
+
+<div class="card">
+<h3>Scan Barcode</h3>
+<div id="reader" style="width:300px"></div>
+<button class="btn" onclick="startScan()">Mulai Scan</button>
+<button class="btn-danger" onclick="stopScan()">Stop</button>
+</div>
+
+<div class="card">
+<h3>Stok Voucher</h3>
+<table>
+<thead><tr><th>No</th><th>Voucher</th><th>Stok</th><th>Aksi</th></tr></thead>
+<tbody id="voucherList"></tbody>
+</table>
+</div>
+</div>
+
+<!-- TERJUAL -->
+<div id="jual" class="section">
+<div class="card">
+<h3>Laporan Voucher Terjual</h3>
+<button class="btn" onclick="exportPDF('jual')">PDF</button>
+<button class="btn" onclick="exportExcel('jual')">Excel</button>
+
+<table>
+<thead>
+<tr><th>No</th><th>Voucher</th><th>Terjual</th><th>Omzet</th><th>Untung</th></tr>
+</thead>
+<tbody id="jualList"></tbody>
+</table>
+</div>
+</div>
+
+</div>
+
+<script>
+/* ===== LOGIN ===== */
+const USER="admin", PASS="12345";
+if(localStorage.getItem("login")!=="1"){
+ sidebar.style.display="none";
+ content.style.display="none";
+ loginPage.style.display="block";
+}
+function login(){
+ if(lgUser.value===USER && lgPass.value===PASS){
+  localStorage.setItem("login","1");
+  location.reload();
+ } else alert("Username / Password salah");
+}
+function logout(){
+ localStorage.removeItem("login");
+ location.reload();
+}
+
+/* ===== DATA ===== */
+let voucher = JSON.parse(localStorage.getItem("voucher")||"[]");
+let harian = JSON.parse(localStorage.getItem("harian")||"[]");
+
+function save(){
+ localStorage.setItem("voucher",JSON.stringify(voucher));
+ localStorage.setItem("harian",JSON.stringify(harian));
+}
+
+/* ===== NAV ===== */
+function show(id){
+ document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
+ document.getElementById(id).classList.add('active');
+ document.querySelectorAll('.sidebar a').forEach(a=>a.classList.remove('active'));
+ event.target.classList.add('active');
+}
+
+/* ===== VOUCHER ===== */
+function addVoucher(){
+ voucher.push({
+  id:Date.now(),
+  nama:vNama.value,
+  kode:vKode.value,
+  harga:+vHarga.value,
+  modal:+vModal.value,
+  stok:+vStok.value,
+  terjual:0
+ });
+ save(); renderAll();
+}
+
+function jualVoucher(v){
+ if(v.stok<=0) return alert("Stok habis");
+ v.stok--; v.terjual++;
+ harian.push({
+  waktu:new Date().toISOString(),
+  nama:"Jual "+v.nama,
+  harga:v.harga,
+  modal:v.modal
+ });
+ save(); renderAll();
+}
+
+function renderVoucher(){
+ voucherList.innerHTML="";
+ voucher.forEach((v,i)=>{
+  voucherList.innerHTML+=`
+  <tr>
+   <td>${i+1}</td>
+   <td>${v.nama}<br><small>${v.kode}</small></td>
+   <td>${v.stok} ${v.stok<5?'<span class="badge-low">Menipis</span>':''}</td>
+   <td><button class="btn" onclick="jualVoucher(voucher[${i}])">Jual</button></td>
+  </tr>`;
+ });
+}
+
+/* ===== SCAN ===== */
+let html5QrCode;
+function startScan(){
+ html5QrCode = new Html5Qrcode("reader");
+ html5QrCode.start(
+  {facingMode:"environment"},
+  {fps:10,qrbox:250},
+  (text)=>{
+   const v=voucher.find(x=>x.kode.trim()===text.trim());
+   if(!v) return alert("Voucher tidak ditemukan");
+   jualVoucher(v);
+   stopScan();
+  }
+ );
+}
+function stopScan(){
+ if(html5QrCode){
+  html5QrCode.stop().then(()=>html5QrCode.clear());
+ }
+}
+
+/* ===== HARIAN ===== */
+function renderHarian(){
+ harianList.innerHTML="";
+ let f=from.value, t=to.value;
+ harian.forEach((h,i)=>{
+  const d=new Date(h.waktu);
+  if(f && d<new Date(f)) return;
+  if(t && d>new Date(t+"T23:59")) return;
+  harianList.innerHTML+=`
+  <tr>
+   <td>${i+1}</td>
+   <td>${d.toLocaleString()}</td>
+   <td>${h.nama}</td>
+   <td>Rp ${h.harga}</td>
+   <td>Rp ${h.modal}</td>
+   <td>Rp ${h.harga-h.modal}</td>
+  </tr>`;
+ });
+ sumHarian.innerText=harian.length;
+}
+
+/* ===== TERJUAL ===== */
+function renderJual(){
+ jualList.innerHTML="";
+ let total=0;
+ voucher.forEach((v,i)=>{
+  total+=v.terjual;
+  jualList.innerHTML+=`
+  <tr>
+   <td>${i+1}</td>
+   <td>${v.nama}</td>
+   <td>${v.terjual}</td>
+   <td>Rp ${v.terjual*v.harga}</td>
+   <td>Rp ${v.terjual*(v.harga-v.modal)}</td>
+  </tr>`;
+ });
+ sumVoucher.innerText=total;
+}
+
+/* ===== EXPORT ===== */
+function exportPDF(type){
+ const {jsPDF}=window.jspdf;
+ const doc=new jsPDF();
+ let rows=[];
+ if(type==="harian"){
+  harian.forEach((h,i)=>rows.push([i+1,new Date(h.waktu).toLocaleString(),h.nama,h.harga,h.modal,h.harga-h.modal]));
+  doc.autoTable({head:[["No","Waktu","Transaksi","Harga","Modal","Untung"]],body:rows});
+ }
+ if(type==="jual"){
+  voucher.forEach((v,i)=>rows.push([i+1,v.nama,v.terjual,v.terjual*v.harga,v.terjual*(v.harga-v.modal)]));
+  doc.autoTable({head:[["No","Voucher","Terjual","Omzet","Untung"]],body:rows});
+ }
+ doc.save(type+".pdf");
+}
+
+function exportExcel(type){
+ const data = type==="harian"?harian:voucher;
+ const ws=XLSX.utils.json_to_sheet(data);
+ const wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,ws,"Laporan");
+ XLSX.writeFile(wb,type+".xlsx");
+}
+
+/* ===== INIT ===== */
+function renderAll(){
+ renderVoucher();
+ renderHarian();
+ renderJual();
+}
+renderAll();
+</script>
+
+</body>
+</html>
